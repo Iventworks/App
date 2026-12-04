@@ -436,7 +436,9 @@ CMP (Crossover Management Portal) before; the repository still is.
   `await`; see the message send and `EventCopier`) and turn errors into responses outside it.
 - All pages render client-side (`routeRules: { "/**": { ssr: false } }`) — the guide's
   "everything behind login" variant. Internal-only app: there is no public `default` layout; pages
-  use `definePageMeta({ layout: "dashboard" })` (or `auth`).
+  use `definePageMeta({ layout: "dashboard" })` (or `auth`). No icon comes with the HTML, so the
+  icons the code names are bundled (`icon.clientBundle.scan` over `app/**/*.{vue,ts}`); names
+  built at runtime load from `/api/_nuxt_icon`.
 - **PWA** (`@vite-pwa/nuxt`) is kept (the guide ships none): it is the only mobile channel — no
   native/TWA builds are shipped. Every org is its own app: the manifest and icons come from the
   API per host (`/api/v1/instance/manifest.webmanifest`, `/icon`, `/favicon`,
@@ -452,9 +454,9 @@ CMP (Crossover Management Portal) before; the repository still is.
   `server/middleware/00.security-headers.ts`): scripts only from our own files plus the page's
   inline scripts by hash, computed per response. So: no inline scripts in `app.head` (use a client
   plugin), nothing that evaluates strings (Zod runs `jitless`), no third-party requests (icons come
-  from the local `/api/_nuxt_icon` — `plugins/iconProvider.client.ts` works around @nuxt/icon not
-  doing so with @iconify/vue 5). Endpoints that serve files set their own CSP, which replaces the
-  default `default-src 'none'` of API responses.
+  from the client bundle or the local `/api/_nuxt_icon`, `icon.fallbackToApi: false`). Endpoints
+  that serve files set their own CSP, which replaces the default `default-src 'none'` of API
+  responses.
 - **Server entry** `server/runtime/bun.ts` replaces the Bun preset's entry (`nitro.entry`, set
   under `$production` only — in `nuxt dev` it would start a second server inside the dev worker):
   it refuses oversized bodies before reading them (uploads: `IVENTWORKS_MAX_UPLOAD_SIZE_MB`, other

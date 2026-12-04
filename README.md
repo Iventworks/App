@@ -306,7 +306,7 @@ tool (`server/lib/backup/`):
 - Pages get a Content-Security-Policy with the hashes of their own inline scripts (no
   `unsafe-inline`/`unsafe-eval` for scripts; `server/plugins/csp.ts`); API responses one that
   allows nothing, file contents a sandbox (PDFs: `frame-ancestors 'self'`, `FileService`). Icons
-  come from the local `/api/_nuxt_icon`, never from api.iconify.design.
+  come from the app's bundle or the local `/api/_nuxt_icon`, never from api.iconify.design.
 - Request bodies are checked before they are read (`server/runtime/bun.ts`, the Bun server entry):
   file uploads and the office server's saves up to `IVENTWORKS_MAX_UPLOAD_SIZE_MB`, everything
   else up to 2 MB; larger ones get 413. Uploads are held in memory while they are processed, so

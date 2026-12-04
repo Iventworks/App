@@ -5,12 +5,15 @@ export default defineNuxtConfig({
 	devtools: { enabled: true },
 	modules: ["@nuxt/ui", "@vite-pwa/nuxt"],
 
-	// Icons come from the installed collections only — never from api.iconify.design (privacy, and
-	// the Content-Security-Policy allows no third-party requests).
+	// Icons load from this app's own endpoint (/api/_nuxt_icon, the installed collections), never
+	// from api.iconify.design (privacy, and the Content-Security-Policy allows no third-party
+	// requests).
 	icon: {
 		fallbackToApi: false,
-		// Bundle the icons the code names, so most need no request at all.
-		clientBundle: { scan: true },
+		// Every page renders client-side, so no icon comes with the HTML: bundle the ones the code
+		// names. The default scan skips .ts files (navigation lists, composables); names built at
+		// runtime still load from the endpoint.
+		clientBundle: { scan: { globInclude: ["app/**/*.{vue,ts}"] } },
 	},
 
 	colorMode: {
@@ -33,6 +36,10 @@ export default defineNuxtConfig({
 	},
 
 	nitro: {
+		// Write .gz/.br next to each compressible public file (≥ 1 KB) at build time; Nitro serves
+		// those instead of the original.
+		compressPublicAssets: true,
+
 		// The realtime channel (`server/routes/ws/realtime.ts`): chat updates, typing, presence.
 		experimental: {
 			websocket: true,
