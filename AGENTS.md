@@ -449,6 +449,9 @@ CMP (Crossover Management Portal) before; the repository still is.
   manual steps per platform, always — also next to the button, as a fallback. That plugin has
   `order: -40` so it runs before every async plugin: Chrome fires the event once per page load.
   The service worker must never answer `/api/**` (`pwa.workbox.navigateFallbackDenylist`).
+  `@vite-pwa/nuxt` stays on 1.x for now: 2.x imports `findPackageJSON` from `node:module`, which
+  Bun 1.4.3 doesn't provide, so `nuxt prepare` (the postinstall), `dev` and `typecheck` fail
+  under `--bun`. Retry with each Bun or `@vite-pwa/nuxt` release.
 - UI language is German, informal ("du").
 - **Content-Security-Policy** (pages: `server/plugins/csp.ts`, everything else:
   `server/middleware/00.security-headers.ts`): scripts only from our own files plus the page's
@@ -462,7 +465,8 @@ CMP (Crossover Management Portal) before; the repository still is.
   it refuses oversized bodies before reading them (uploads: `IVENTWORKS_MAX_UPLOAD_SIZE_MB`, other
   requests 2 MB, `RequestLimits`) and upgrades only `/ws/realtime` to a WebSocket (with frame,
   idle and backpressure limits from `RealtimeLimits`). Keep it in step with nitropack's
-  `presets/bun/runtime/bun.mjs`.
+  `presets/bun/runtime/bun.mjs`. It imports crossws's Bun adapter, so `crossws` is a direct
+  dependency on the 0.3 line that h3 1.x (Nitro 2) uses; 0.4 belongs to h3 2.
 - **Backups** (`server/lib/backup/`, README › Backups): encrypted tar.gz of a `VACUUM INTO`
   snapshot plus `uploads/`, scheduled by `CronJobHandler`, CLI `scripts/backup.ts` (bundled to
   `.output/backup.mjs`). New data on disk outside the database or `uploads/` must be added to
