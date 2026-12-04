@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "crypto";
 import { and, eq } from "drizzle-orm";
 import { API } from "../server/lib/api";
@@ -1279,6 +1279,37 @@ describe("System org: system admins", async () => {
 			onSystemHost({ method: "PUT", authToken: systemSession, body: { role: "volunteer" } }),
 			400,
 		);
+	});
+});
+
+describe("Token verification cache", async () => {
+	test("argon2id runs once per token; a wrong secret still pays for it and fails", async () => {
+		const base = AuthUtils.createBaseToken();
+		const hash = await AuthUtils.hashTokenBase(base);
+		const verify = spyOn(Bun.password, "verify");
+		try {
+			expect(await AuthUtils.verifyHashedTokenBase(base, hash)).toBe(true);
+			expect(await AuthUtils.verifyHashedTokenBase(base, hash)).toBe(true);
+			expect(verify).toHaveBeenCalledTimes(1);
+
+			expect(await AuthUtils.verifyHashedTokenBase(AuthUtils.createBaseToken(), hash)).toBe(false);
+			expect(verify).toHaveBeenCalledTimes(2);
+
+			AuthUtils.clearVerifiedTokenCache();
+			expect(await AuthUtils.verifyHashedTokenBase(base, hash)).toBe(true);
+			expect(verify).toHaveBeenCalledTimes(3);
+		} finally {
+			verify.mockRestore();
+		}
+	});
+
+	test("a logged-out session is rejected even though its hash is still cached", async () => {
+		const user = await seedUser("volunteer");
+		const session = await seedSession(user.id);
+
+		await makeAPIRequest("/v1/auth/session", { authToken: session.token }, 200);
+		await makeAPIRequest("/v1/auth/logout", { method: "POST", authToken: session.token }, 200);
+		await makeAPIRequest("/v1/auth/session", { authToken: session.token }, 401);
 	});
 });
 

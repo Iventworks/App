@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { DB } from "../../db";
@@ -13,7 +14,8 @@ import type { UserAccountSettings } from "./shared-models/accountData";
 //   id     — 32 random bytes hex; indexes the DB row
 //   base   — 32 random bytes hex; stored ONLY as Bun.password.hash(...)
 // The full token is handed to the client once at creation; the server re-resolves
-// it against the DB on every request (no JWT, no signed claims).
+// it against the DB on every request (no JWT, no signed claims). The argon2id check
+// is memoized per hash (see verifyHashedTokenBase), so only the first request pays it.
 
 export class AuthUtils {
 	static async getUserRole(userID: number, tx: DrizzleDB = DB.instance()) {
@@ -69,8 +71,45 @@ export class AuthUtils {
 		return Bun.password.hash(tokenBase);
 	}
 
-	static verifyHashedTokenBase(tokenBase: string, hashedToken: string) {
-		return Bun.password.verify(tokenBase, hashedToken);
+	/** Stored `hashed_token` → SHA-256 of the token base that matched it (LRU by insertion order). */
+	protected static readonly verifiedTokenBases = new Map<string, Buffer>();
+	protected static readonly VERIFIED_TOKEN_BASES_MAX = 10_000;
+
+	/**
+	 * Memoized `Bun.password.verify`: argon2id costs tens to hundreds of milliseconds and 64 MB per
+	 * call, and every authenticated request needs it. A hit compares a SHA-256 digest of the
+	 * presented base, timing-safe, with the digest that matched this hash before; otherwise the full
+	 * argon2id verify runs. Only successes are cached, so a wrong secret always pays the full cost.
+	 * The row is looked up by `id` in the request's org first, so a deleted session or key never
+	 * reaches this check.
+	 */
+	static async verifyHashedTokenBase(tokenBase: string, hashedToken: string) {
+		const cache = AuthUtils.verifiedTokenBases;
+		const digest = createHash("sha256").update(tokenBase).digest();
+
+		const known = cache.get(hashedToken);
+		if (known && timingSafeEqual(known, digest)) {
+			// refresh recency
+			cache.delete(hashedToken);
+			cache.set(hashedToken, known);
+			return true;
+		}
+
+		if (!(await Bun.password.verify(tokenBase, hashedToken))) {
+			return false;
+		}
+
+		cache.set(hashedToken, digest);
+		if (cache.size > AuthUtils.VERIFIED_TOKEN_BASES_MAX) {
+			const oldest = cache.keys().next().value;
+			if (oldest !== undefined) cache.delete(oldest);
+		}
+		return true;
+	}
+
+	/** Forget every memoized verification (the next request per token runs argon2id again). */
+	static clearVerifiedTokenCache() {
+		AuthUtils.verifiedTokenBases.clear();
 	}
 }
 
