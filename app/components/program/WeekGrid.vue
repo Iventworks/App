@@ -8,7 +8,7 @@
  * pointer events (mouse, pen and touch) and snaps to 15 minutes. The grid never mutates items:
  * it emits `move` / `create` and the page applies the change (optimistically).
  */
-import { useNow } from "@vueuse/core";
+import { useIntervalFn, useNow } from "@vueuse/core";
 import type { ComponentPublicInstance } from "vue";
 import type { GetEventsByEventIdProgramResponses } from "~/api-client";
 
@@ -237,7 +237,8 @@ const createPreview = computed(() => {
 
 // --- today / now --------------------------------------------------------------------------
 
-const now = useNow({ interval: 60_000 });
+// Once a minute: useNow's default scheduler would update it on every animation frame.
+const now = useNow({ scheduler: (update) => useIntervalFn(update, 60_000) });
 const today = computed(() => toDayString(now.value));
 const nowLine = computed(() => {
 	const dayIndex = props.days.indexOf(today.value);

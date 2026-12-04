@@ -11,6 +11,7 @@
 // Nitro's own virtual modules: they only resolve inside Nitro's build.
 // @ts-ignore
 import "#nitro-internal-pollyfills";
+// crossws stays on 0.3.x (package.json): h3 1.x in Nitro 2 speaks that line; 0.4 is for h3 2.
 import wsAdapter from "crossws/adapters/bun";
 import { useNitroApp } from "nitropack/runtime";
 // @ts-ignore

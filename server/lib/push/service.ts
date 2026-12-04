@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
-import webpush from "web-push";
+import { generateRequestDetails } from "web-push";
 import { z } from "zod";
 import { DB } from "../db";
 import { inOrg, OrgContext } from "../orgs/context";
@@ -291,7 +291,7 @@ export class PushService {
 
 		let status: number;
 		try {
-			const request = webpush.generateRequestDetails(
+			const request = generateRequestDetails(
 				{
 					endpoint: subscription.endpoint,
 					keys: { p256dh: subscription.p256dh, auth: subscription.auth },

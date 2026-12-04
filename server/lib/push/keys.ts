@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { generateVAPIDKeys } from "web-push";
 import { RuntimeMetadata } from "../api/utils/metadata";
 import { ConfigHandler } from "../utils/config";
 import { Logger } from "../utils/logger";
@@ -41,7 +41,7 @@ export class WebPushKeys extends RuntimeMetadata {
 			return WebPushKeys.cached;
 		}
 
-		const generated = webpush.generateVAPIDKeys();
+		const generated = generateVAPIDKeys();
 		await WebPushKeys.setMetadata("web_push_vapid", {
 			public_key: generated.publicKey,
 			private_key: generated.privateKey,
