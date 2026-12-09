@@ -69,7 +69,7 @@ export class AuthUtils {
 	/**
 	 * SHA3-256 (hex) of a token base, as `createSession` / `createApiKey` store it in `hashed_token`.
 	 * A fast hash is enough only because the base is 32 random bytes; passwords and other secrets a
-	 * person picks, or short codes, need `Bun.password` instead. See docs/17-decisions.md #30.
+	 * person picks, or short codes, need `Bun.password` instead (style guide 17, decision #30).
 	 */
 	static digestTokenBase(tokenBase: string) {
 		return LCrypt.sha256(tokenBase).toHex();
