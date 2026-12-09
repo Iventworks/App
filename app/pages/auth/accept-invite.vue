@@ -263,7 +263,7 @@ async function onSubmit(payload: FormSubmitEvent<FormState>) {
 	}
 
 	updateAPIClient(result.data.token);
-	useAppCookies().sessionToken.set(result.data.token);
+	await useAppCookies().sessionToken.set(result.data.token);
 	await useMyEventsStore().clear();
 	clearEventDetails();
 	const userInfo = useUserInfoStore();
