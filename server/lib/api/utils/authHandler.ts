@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { DB } from "../../db";
@@ -12,10 +12,9 @@ import type { UserAccountSettings } from "./shared-models/accountData";
 // Opaque bearer-token auth. Token shape: `<prefix><id>:<base>`
 //   prefix — SESSION_TOKEN_PREFIX or API_KEY_PREFIX (carries the kind)
 //   id     — 32 random bytes hex; indexes the DB row
-//   base   — 32 random bytes hex; stored ONLY as Bun.password.hash(...)
+//   base   — 32 random bytes hex; stored ONLY as its SHA3-256 hash (digestTokenBase)
 // The full token is handed to the client once at creation; the server re-resolves
-// it against the DB on every request (no JWT, no signed claims). The argon2id check
-// is memoized per hash (see verifyHashedTokenBase), so only the first request pays it.
+// it against the DB on every request (no JWT, no signed claims).
 
 export class AuthUtils {
 	static async getUserRole(userID: number, tx: DrizzleDB = DB.instance()) {
@@ -67,49 +66,40 @@ export class AuthUtils {
 		}
 	}
 
+	/**
+	 * SHA3-256 (hex) of a token base, as `createSession` / `createApiKey` store it in `hashed_token`.
+	 * A fast hash is enough only because the base is 32 random bytes; passwords and other secrets a
+	 * person picks, or short codes, need `Bun.password` instead. See docs/17-decisions.md #30.
+	 */
+	static digestTokenBase(tokenBase: string) {
+		return LCrypt.sha256(tokenBase).toHex();
+	}
+
+	/**
+	 * @deprecated Use `digestTokenBase`. Still returns an argon2id hash (`Bun.password.hash`), as
+	 * before; `verifyHashedTokenBase` accepts it and the handlers convert such a row on first use.
+	 */
 	static hashTokenBase(tokenBase: string) {
 		return Bun.password.hash(tokenBase);
 	}
 
-	/** Stored `hashed_token` → SHA-256 of the token base that matched it (LRU by insertion order). */
-	protected static readonly verifiedTokenBases = new Map<string, Buffer>();
-	protected static readonly VERIFIED_TOKEN_BASES_MAX = 10_000;
-
 	/**
-	 * Memoized `Bun.password.verify`: argon2id costs tens to hundreds of milliseconds and 64 MB per
-	 * call, and every authenticated request needs it. A hit compares a SHA-256 digest of the
-	 * presented base, timing-safe, with the digest that matched this hash before; otherwise the full
-	 * argon2id verify runs. Only successes are cached, so a wrong secret always pays the full cost.
-	 * The row is looked up by `id` in the request's org first, so a deleted session or key never
-	 * reaches this check.
+	 * Whether `hashedToken` is a legacy `Bun.password` hash (argon2id, `$argon2id$…`), as
+	 * `hashTokenBase` and versions before the SHA3-256 switch stored. The handlers rewrite such a
+	 * row to `digestTokenBase` the first time its token is used.
 	 */
-	static async verifyHashedTokenBase(tokenBase: string, hashedToken: string) {
-		const cache = AuthUtils.verifiedTokenBases;
-		const digest = createHash("sha256").update(tokenBase).digest();
-
-		const known = cache.get(hashedToken);
-		if (known && timingSafeEqual(known, digest)) {
-			// refresh recency
-			cache.delete(hashedToken);
-			cache.set(hashedToken, known);
-			return true;
-		}
-
-		if (!(await Bun.password.verify(tokenBase, hashedToken))) {
-			return false;
-		}
-
-		cache.set(hashedToken, digest);
-		if (cache.size > AuthUtils.VERIFIED_TOKEN_BASES_MAX) {
-			const oldest = cache.keys().next().value;
-			if (oldest !== undefined) cache.delete(oldest);
-		}
-		return true;
+	static isLegacyTokenHash(hashedToken: string) {
+		return hashedToken.startsWith("$");
 	}
 
-	/** Forget every memoized verification (the next request per token runs argon2id again). */
-	static clearVerifiedTokenCache() {
-		AuthUtils.verifiedTokenBases.clear();
+	/** Whether `tokenBase` matches the stored `hashed_token` (SHA3-256, or a legacy hash). */
+	static async verifyHashedTokenBase(tokenBase: string, hashedToken: string) {
+		if (AuthUtils.isLegacyTokenHash(hashedToken)) {
+			return await Bun.password.verify(tokenBase, hashedToken);
+		}
+		const presented = LCrypt.sha256(tokenBase).getRaw();
+		const stored = Buffer.from(hashedToken, "hex");
+		return stored.length === presented.length && timingSafeEqual(stored, presented);
 	}
 }
 
@@ -127,7 +117,7 @@ export class SessionHandler {
 			.values({
 				org_id: OrgContext.id(),
 				id: tokenID,
-				hashed_token: await AuthUtils.hashTokenBase(tokenBase),
+				hashed_token: AuthUtils.digestTokenBase(tokenBase),
 				user_id: userID,
 				user_role: (await AuthUtils.getUserRole(userID, tx)) || "unverified",
 				expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).getTime(), // 7 days from now
@@ -160,6 +150,14 @@ export class SessionHandler {
 
 		if (!(await AuthUtils.verifyHashedTokenBase(tokenParts.base, session.hashed_token))) {
 			return null;
+		}
+
+		if (AuthUtils.isLegacyTokenHash(session.hashed_token)) {
+			session.hashed_token = AuthUtils.digestTokenBase(tokenParts.base);
+			await tx
+				.update(DB.Tables.sessions)
+				.set({ hashed_token: session.hashed_token })
+				.where(and(inOrg(DB.Tables.sessions), eq(DB.Tables.sessions.id, session.id)));
 		}
 
 		return session;
@@ -245,7 +243,7 @@ export class APIKeyHandler {
 			.values({
 				org_id: OrgContext.id(),
 				id: tokenID,
-				hashed_token: await AuthUtils.hashTokenBase(tokenBase),
+				hashed_token: AuthUtils.digestTokenBase(tokenBase),
 				user_id: userID,
 				user_role: (await AuthUtils.getUserRole(userID, tx)) || "unverified",
 				description: description,
@@ -281,6 +279,14 @@ export class APIKeyHandler {
 
 		if (!(await AuthUtils.verifyHashedTokenBase(tokenParts.base, key.hashed_token))) {
 			return null;
+		}
+
+		if (AuthUtils.isLegacyTokenHash(key.hashed_token)) {
+			key.hashed_token = AuthUtils.digestTokenBase(tokenParts.base);
+			await tx
+				.update(DB.Tables.apiKeys)
+				.set({ hashed_token: key.hashed_token })
+				.where(and(inOrg(DB.Tables.apiKeys), eq(DB.Tables.apiKeys.id, key.id)));
 		}
 
 		return key;
